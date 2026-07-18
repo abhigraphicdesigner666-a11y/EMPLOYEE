@@ -6,10 +6,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-app = Flask(__name__, template_folder='templates', static_folder='static')
+# Absolute path resolution for Vercel & Cloud Serverless compatibility
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'static'))
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'javagoat-secret-key-super-secure')
 
-# Supabase Client Setup
+# Supabase Client Initialization
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")
 
@@ -24,7 +26,7 @@ if SUPABASE_URL and SUPABASE_KEY:
 else:
     print("Supabase credentials not configured. Operating in high-performance local demo mode.")
 
-# --- In-Memory Fallback Database for Instant Local Execution ---
+# --- In-Memory Fallback Database for Seamless Local / Serverless Demo Execution ---
 mock_db = {
     "departments": [
         {"id": 1, "name": "Engineering", "code": "ENG", "manager_name": "Alex Rivera", "budget": 250000.00, "created_at": "2026-01-10T09:00:00Z"},
@@ -74,12 +76,13 @@ def get_next_id(table_name):
         return 1
     return max(r["id"] for r in records) + 1
 
-# Database Layer Wrappers
+# Database Layer Wrappers with Safe Fallbacks
 def db_select(table):
     if supabase:
         try:
             res = supabase.table(table).select("*").execute()
-            return res.data
+            if res and res.data is not None:
+                return res.data
         except Exception as e:
             print(f"Supabase query error on {table}: {e}")
     return mock_db.get(table, [])
@@ -88,7 +91,8 @@ def db_insert(table, data):
     if supabase:
         try:
             res = supabase.table(table).insert(data).execute()
-            return res.data[0] if res.data else data
+            if res and res.data:
+                return res.data[0]
         except Exception as e:
             print(f"Supabase insert error on {table}: {e}")
     data["id"] = get_next_id(table)
@@ -100,7 +104,8 @@ def db_update(table, record_id, payload):
     if supabase:
         try:
             res = supabase.table(table).update(payload).eq("id", record_id).execute()
-            return res.data[0] if res.data else payload
+            if res and res.data:
+                return res.data[0]
         except Exception as e:
             print(f"Supabase update error on {table}: {e}")
     records = mock_db.get(table, [])
@@ -113,7 +118,7 @@ def db_update(table, record_id, payload):
 def db_delete(table, record_id):
     if supabase:
         try:
-            res = supabase.table(table).delete().eq("id", record_id).execute()
+            supabase.table(table).delete().eq("id", record_id).execute()
             return True
         except Exception as e:
             print(f"Supabase delete error on {table}: {e}")
@@ -174,18 +179,24 @@ def dashboard_stats():
     positions = db_select("positions")
     attendance = db_select("attendance")
     leaves = db_select("leaves")
+    payroll = db_select("payroll")
 
     total_employees = len(employees)
     total_departments = len(departments)
     total_positions = len(positions)
     present_today = len([a for a in attendance if a.get("status") == "Present"])
     pending_leaves = len([l for l in leaves if l.get("status") == "Pending"])
+    
+    monthly_payroll_total = sum(float(p.get("net_salary", 0)) for p in payroll)
 
     dept_map = {d["id"]: d["name"] for d in departments}
     pos_map = {p["id"]: p["title"] for p in positions}
 
     hiring_months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"]
     hiring_counts = [2, 4, 3, 5, 2, 6, 4, 7]
+
+    payroll_months = ["Feb", "Mar", "Apr", "May", "Jun", "Jul"]
+    payroll_trend_values = [28500.00, 29200.00, 31000.00, 31500.00, 32783.33, 34100.00]
 
     dept_counts = {}
     for emp in employees:
@@ -222,11 +233,16 @@ def dashboard_stats():
             "total_departments": total_departments,
             "total_positions": total_positions,
             "present_today": present_today,
-            "pending_leaves": pending_leaves
+            "pending_leaves": pending_leaves,
+            "monthly_payroll": monthly_payroll_total
         },
         "hiring_trend": {
             "labels": hiring_months,
             "data": hiring_counts
+        },
+        "monthly_payroll_trend": {
+            "labels": payroll_months,
+            "data": payroll_trend_values
         },
         "department_mix": {
             "labels": dept_labels,
