@@ -6,12 +6,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Absolute path resolution for Vercel & Cloud Serverless compatibility
+# Absolute path resolution supporting both 'template' and 'templates' directory names for Vercel
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=os.path.join(BASE_DIR, 'static'))
+if os.path.exists(os.path.join(BASE_DIR, 'template')):
+    tmpl_path = os.path.join(BASE_DIR, 'template')
+else:
+    tmpl_path = os.path.join(BASE_DIR, 'templates')
+
+app = Flask(__name__, template_folder=tmpl_path, static_folder=os.path.join(BASE_DIR, 'static'))
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'javagoat-secret-key-super-secure')
 
-# Supabase Client Initialization
+# Supabase Initialization
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")
 
@@ -26,7 +31,7 @@ if SUPABASE_URL and SUPABASE_KEY:
 else:
     print("Supabase credentials not configured. Operating in high-performance local demo mode.")
 
-# --- In-Memory Fallback Database for Seamless Local / Serverless Demo Execution ---
+# --- In-Memory Fallback Database for Seamless Demo Execution ---
 mock_db = {
     "departments": [
         {"id": 1, "name": "Engineering", "code": "ENG", "manager_name": "Alex Rivera", "budget": 250000.00, "created_at": "2026-01-10T09:00:00Z"},
@@ -130,7 +135,19 @@ def db_delete(table, record_id):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    possible_paths = [
+        os.path.join(BASE_DIR, "templates", "index.html"),
+        os.path.join(BASE_DIR, "template", "index.html"),
+        os.path.join(BASE_DIR, "index.html")
+    ]
+    for p in possible_paths:
+        if os.path.exists(p):
+            with open(p, "r", encoding="utf-8") as f:
+                return f.read(), 200, {'Content-Type': 'text/html; charset=utf-8'}
+    try:
+        return render_template("index.html")
+    except Exception as e:
+        return f"<h1>JavaGoat HR</h1><p>Error loading HTML template: {e}</p>", 500
 
 @app.route("/healthz", methods=["GET"])
 def health_check():
